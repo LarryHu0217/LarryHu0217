@@ -3,8 +3,8 @@ async page => {
   const origin = "https://inspector.invalid/", url = "https://github.com/example/widgets/pull/7";
   const sha = "a".repeat(40), earlier = "b".repeat(40);
   const author = {login:"author",id:1,type:"User"}, person = {login:"reader",id:2,type:"User"};
-  const reply = {user:author,id:21,state:"COMMENTED",commit_id:earlier};
-  const comment = {user:person,id:22,state:"COMMENTED",commit_id:earlier};
+  const reply = {user:author,id:21,state:"COMMENTED",commit_id:earlier,submitted_at:"2026-12-24T12:00:00Z"};
+  const comment = {user:person,id:22,state:"COMMENTED",commit_id:earlier,submitted_at:"2026-12-23T00:21:49Z"};
   let reviews = [comment,reply], calls = 0;
   const expect = (value,message) => { if (!value) throw Error(message); };
   const mock = route => {
@@ -25,20 +25,32 @@ async page => {
   };
   await page.route("**/*",mock);
   try {
+    await page.clock.setFixedTime("2026-12-25T12:00:00Z");
     await page.goto(origin);
     await page.locator("#target").fill(url);
     await page.getByRole("button",{name:"Inspect",exact:true}).click();
     const link = page.getByRole("link",{name:"Open earlier review"});
     expect(await link.getAttribute("href") === url+"#pullrequestreview-22","Wrong reviewer link");
     expect(await page.locator("aside li.step a").first().getAttribute("href") === url,"Primary link changed");
+    const tab = page.locator('.tab[data-tab="people"]');
+    const rows = page.locator("#list-body .row");
+    await tab.click();
+    expect(await rows.count() === 1 && (await rows.innerText()).includes("@reader"),"Author counted");
+    expect(await rows.getAttribute("href") === url+"#pullrequestreview-22","Wrong row link");
+    const time = rows.locator("time");
+    expect(await time.getAttribute("datetime") === comment.submitted_at &&
+      await time.textContent() === "2 days ago","Age must belong to the selected review");
     for (const width of [1280,375,320]) {
       await page.setViewportSize({width,height:900});
       expect(await link.evaluate(a=>a.getBoundingClientRect().right <= innerWidth),"Review link clipped");
+      await tab.press("Tab");
+      expect(await rows.evaluate(a=>a===document.activeElement),"Review link lost keyboard focus");
+      expect(await time.evaluate(t=>getComputedStyle(t,"::after").content.includes("2026-12-23 00:21:49 UTC")),
+        "Exact timestamp missing on focus");
+      expect(await rows.evaluate(a=>a.innerText.includes("Earlier commit") &&
+        a.scrollWidth <= a.clientWidth && document.documentElement.scrollWidth <= innerWidth),
+        "Review label clipped");
     }
-    const tab = page.locator('.tab[data-tab="people"]');
-    await tab.click();
-    const rows = page.locator("#list-body .row");
-    expect(await rows.count() === 1 && (await rows.innerText()).includes("@reader"),"Author counted");
     reviews = [reply];
     await page.getByRole("button",{name:"Refresh results",exact:true}).click();
     await page.locator("aside").getByText(/Next person unclear/).first().waitFor();
