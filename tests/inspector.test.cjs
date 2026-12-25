@@ -287,3 +287,46 @@ test("local thread snapshots reject incomplete or unrelated briefs and never tru
     assert.deepEqual(read({unresolved_thread_urls:{old:link}}),[{outdated:false,url:null},{outdated:true,url:null}]);
   assert.deepEqual(read({unresolved_threads:0,unresolved_thread_ids:[],unresolved_thread_urls:{},outdated_thread_ids:[]}),[]);
 });
+
+test("author replies do not create a reviewer or a current review signal", async () => {
+  const fields = {user:{id:1,login:"author"},requested_reviewers:[],requested_teams:[]};
+  const author = {id:21,user:{id:1,login:"renamed"},state:"COMMENTED",commit_id:sha};
+  const reviewer = {id:22,user:{id:2,login:"reviewer",type:"User"},state:"APPROVED",commit_id:sha};
+  for (const reply of [author,{...author,user:{login:"Author"}}]) {
+    const alone = await inspect("clean",fields,"success",[reply]);
+    assert.equal(alone.authorReplied,true);
+    assert.deepEqual(alone.people,[]);
+    assert.equal(alone.extraComment,null);
+    assert.equal(T.currentComment(alone),undefined);
+    assert.equal(T.priority(alone).label,"Verify reviews");
+    const mixed = await inspect("clean",fields,"success",[reply,reviewer]);
+    assert.deepEqual(mixed.people.map(p=>p.name),["@reviewer"]);
+    assert.equal(mixed.people[0].state,"Approved");
+  }
+  const unknown = await inspect("clean",{},"success",[author]);
+  assert.equal(unknown.people.length,1);
+});
+
+test("an earlier external comment can prompt another look without assigning responsibility", async () => {
+  const fields = {user:{id:1,login:"author"},requested_reviewers:[],requested_teams:[]};
+  const reviewer = {id:22,user:{id:2,login:"reviewer",type:"User"},state:"COMMENTED",commit_id:"b".repeat(40)};
+  const reply = {...reviewer,id:23,user:fields.user};
+  const item = await inspect("clean",fields,"success",[reviewer,reply]);
+  const turn = T.reviewTurn(item);
+  assert.equal(turn.label,"Check for re-review");
+  assert.equal(turn.url,url+"#pullrequestreview-22");
+  assert.match(turn.reason,/@reviewer commented on an earlier commit/);
+  assert.equal(T.priority(item).label,"Verify reviews");
+  assert.equal(T.reviewTurn({...item,requested:["@reviewer"]}).label,"Likely next: reviewer");
+  for (const change of [{mergeBlocked:true},{gaps:["Reviews unavailable"]},{checks:[{state:"Failed"}]},
+    {requestsKnown:false},{mergeState:"unknown"},{status:"Draft"}])
+    assert.equal(T.reviewTurn({...item,...change})?.url,undefined);
+  for (const rows of [[reply],[{...reviewer,commit_id:sha}],[{...reviewer,commit_id:"bad"}],
+    [{...reviewer,user:null}],[{...reviewer,user:{...reviewer.user,type:"Bot"}}],
+    [reviewer,{...reviewer,id:24,state:"APPROVED"}],
+    [reviewer,{...reviewer,id:24,state:"CHANGES_REQUESTED"}],
+    [reviewer,{...reviewer,id:24,user:{...reviewer.user,id:3,login:"second"}}]]) {
+    const pr = await inspect("clean",fields,"success",rows);
+    assert.equal(T.reviewTurn(pr).url,undefined);
+  }
+});

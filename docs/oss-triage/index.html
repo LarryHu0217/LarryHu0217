@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-A5CWqXG4acMiGYdlSXgx5V6MWy3nFpFdPQfwjocM27A='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mVCeDE0UtrcSsL2yVpu15dv0XgNKWL+opm1vWE9LVy0='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -782,16 +782,30 @@ const Triage = (() => {
       url: job ? row.html_url : pr.url + "/checks?check_run_id=" + row.id };
   }
 
-  function reviews(rows, pr) {
+  function reviews(rows, pr, author) {
     // A later comment does not supersede a formal decision by the same reviewer.
     const byReviewer = new Map();
     // Keep the current comment even if a formal decision wins the reviewer row.
     // This evidence must not affect ranking, review counts or the handoff.
-    let commentUrl = null;
+    let commentUrl = null, authorReplied = false;
+    const earlierComments = new Set();
     const labels = {APPROVED: "Approved", CHANGES_REQUESTED: "Changes requested",
                     DISMISSED: "Dismissed", COMMENTED: "Commented"};
     for (const row of rows) {
       if (row.state === "PENDING") continue;
+      const user = row.user;
+      const idsKnown = validId(author?.id) && validId(user?.id);
+      const sameLogin = typeof author?.login === "string" && author.login.length > 0 &&
+        typeof user?.login === "string" && author.login.toLowerCase() === user.login.toLowerCase();
+      if (idsKnown ? author.id === user.id : sameLogin) {
+        authorReplied = true;
+        continue;
+      }
+      // A different SHA alone cannot tell us who pushed or whether a thread was resolved.
+      if (idsKnown && !sameLogin && user.type === "User" && user.login &&
+          row.state === "COMMENTED" && validId(row.id) && typeof row.commit_id === "string" &&
+          fullSha.test(row.commit_id) && row.commit_id !== pr.sha)
+        earlierComments.add(pr.url + "#pullrequestreview-" + row.id);
       const login = row.user?.login ? "@" + text(row.user.login) : "Deleted user";
       const key = row.user?.id ?? row.user?.login ?? "removed-" + row.id;
       if (row.state === "COMMENTED" && row.commit_id === pr.sha && validId(row.id))
@@ -806,7 +820,9 @@ const Triage = (() => {
     }
     const people = [...byReviewer.values()].sort((a, b) =>
       Number(b.state === "Changes requested") - Number(a.state === "Changes requested"));
-    return {people, extraComment:people.some(p => p.url === commentUrl) ? null : commentUrl};
+    const earlierReview = people.length === 1 && earlierComments.has(people[0].url) ? people[0] : null;
+    return {people, authorReplied, earlierReview,
+      extraComment:people.some(p => p.url === commentUrl) ? null : commentUrl};
   }
 
   function currentComment(item) {
@@ -886,7 +902,8 @@ const Triage = (() => {
         .map(row => run(row, pr)));
     const statuses = await part("Commit statuses", async () => (await list(commit + "/status", signal, "statuses", pr.sha))
         .map(row => ({ name: text(row.context), state: checkState(row.state), url: pr.url + "/checks" })));
-    const {people = [], extraComment = null} = await part("Reviews", async () => reviews(await list(pulls + "/reviews", signal), pr));
+    const {people = [], extraComment = null, authorReplied = false, earlierReview = null} =
+      await part("Reviews", async () => reviews(await list(pulls + "/reviews", signal), pr, first.user));
     const lookup = first.state === "open" && !runs.length && !statuses.length &&
       !gaps.length && validId(first.head.repo?.id) && validId(first.base?.repo?.id);
     const workflows = lookup ? await part("Workflow runs", () =>
@@ -913,7 +930,7 @@ const Triage = (() => {
       workflowHold: latest.state === "open" ? heldWorkflow(workflows, pr, first) : null,
       checks: [...runs, ...statuses].sort((a,b) => rank(a) - rank(b)),
       requestsKnown: Array.isArray(latest.requested_reviewers) && Array.isArray(latest.requested_teams),
-      people, extraComment, requested: [...(latest.requested_reviewers || []).map(p => "@" + text(p.login)),
+      people, extraComment, authorReplied, earlierReview, requested: [...(latest.requested_reviewers || []).map(p => "@" + text(p.login)),
         ...(latest.requested_teams || []).map(t => text(t.slug))]};
   }
 
@@ -1132,6 +1149,11 @@ const Triage = (() => {
       return unclear("A comment alone does not tell us whether a reply is needed.");
     if (item.requested.length)
       return {label:"Likely next: reviewer", reason:"GitHub still lists " + item.requested.join(", ") + " for review."};
+    if (item.earlierReview && item.mergeState === "clean") {
+      const comment = item.earlierReview;
+      return {label:"Check for re-review", url:comment.url,
+        reason:comment.name + " commented on an earlier commit. Check whether the update addresses their feedback and whether another review is needed."};
+    }
     return unclear("No pending review request or current change request is visible.");
   }
 
@@ -1547,7 +1569,8 @@ if (typeof module !== "undefined") module.exports = Triage;
       if (item.gaps.some(g => g.startsWith("Reviews"))) {
         host.append(el("p","empty","Review data could not be loaded. This does not mean there are no reviews."));
       } else {
-        const line = el("p","empty","No submitted reviews. Check the ");
+        const line = el("p","empty",item.authorReplied
+          ? "Only the PR author replied. Check the " : "No submitted reviews. Check the ");
         line.append(external("PR conversation",item.url),document.createTextNode(" for other feedback."));
         host.append(line);
       }
@@ -1844,6 +1867,11 @@ if (typeof module !== "undefined") module.exports = Triage;
           (turn ? turn.reason : "All reported checks passed.") + " Check for unresolved conversations and required approvals before merging.",
           "View on GitHub",item.url,turn?.label);
       }
+    }
+    if (turn?.url) {
+      const earlier = el("p","review-detail");
+      earlier.append(external("Open earlier review",turn.url));
+      aside.append(earlier);
     }
     if (item.extraComment) {
       const extra = el("p","review-detail","A reviewer also commented on this commit.");
