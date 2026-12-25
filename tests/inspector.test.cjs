@@ -234,3 +234,18 @@ test("opposing dependencies and incomplete conversations cannot establish an ord
   const partial = api(async () => new Response("[]",{headers:{link:'<more>; rel="next"'}}));
   await assert.rejects(partial.checkPair(pair),/incomplete/);
 });
+
+test("review turn is tentative and requires a complete, passing PR", async () => {
+  const pr = await inspect("clean", {requested_teams:[{slug:"docs"}],requested_reviewers:[]});
+  const before = T.summary(pr);
+  assert.equal(T.reviewTurn(pr).label,"Likely next: reviewer");
+  assert.match(T.reviewTurn(pr).reason,/docs/);
+  for (const fields of [{requestsKnown:false},{gaps:["Reviews unavailable"]},{requested:[]}])
+    assert.equal(T.reviewTurn({...pr,...fields}).label,"Next person unclear");
+  for (const fields of [{sample:true},{status:"Merged"},{status:"Draft"},{kind:"issues"},
+      {checks:[]},{checks:[{state:"Failed"}]},{checks:[{state:"Pending"}]},{mergeBlocked:true},
+      {conflict:true},{behind:true},{mergeUnknown:true}])
+    assert.equal(T.reviewTurn({...pr,...fields}),null);
+  assert.equal(T.priority(pr).label,"Review requested");
+  assert.equal(T.summary(pr),before);
+});

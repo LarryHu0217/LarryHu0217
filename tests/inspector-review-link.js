@@ -6,7 +6,7 @@ async page => {
   const pr = "https://github.com/example/widgets/pull/7";
   const sha = "a".repeat(40);
   const reviewLink = pr + "#pullrequestreview-42";
-  let gate, requested, commit;
+  let gate, requested, commit, state;
   const expect = (value, message) => { if (!value) throw new Error(message); };
   const mock = async route => {
     const url = route.request().url().split("?")[0];
@@ -18,10 +18,10 @@ async page => {
       "issues/8/timeline": [],
       "pulls/7": {number:7, title:"Review link test", state:"open",
         head:{sha,ref:"feature"}, base:{ref:"main"}, mergeable:true, mergeable_state:gate,
-        requested_reviewers:requested ? [{login:"reader"}] : []},
+        requested_teams:[], requested_reviewers:requested ? [{login:"reader"}] : []},
       "pulls/7/reviews": [
         {id:41,state:"APPROVED",commit_id:sha,user:{id:1,login:"approver"}},
-        {id:42,state:"COMMENTED",commit_id:commit,user:{id:2,login:"commenter"}}
+        {id:42,state,commit_id:commit,user:{id:2,login:"commenter"}}
       ],
       ["commits/" + sha + "/check-runs"]:{total_count:0,check_runs:[]},
       ["commits/" + sha + "/status"]:{sha,total_count:1,statuses:[{id:1,context:"build",state:"success"}]}
@@ -39,6 +39,7 @@ async page => {
   await page.route("**/*",mock);
   try {
     for (const width of [1280,375]) {
+      state = "COMMENTED";
       gate = "clean";
       requested = true;
       commit = sha;
@@ -59,6 +60,32 @@ async page => {
       const cmd = await warning.locator("code").innerText();
       expect(cmd.includes(pr) && cmd.includes(sha) && cmd.includes("HEAD_MOVED"),"Command is not pinned to the displayed PR");
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Command overflows viewport");
+      const role = next.locator(".step-role").first();
+      expect(await role.innerText() === "Next person unclear","Comment plus request is ambiguous");
+      commit = "b".repeat(40);
+      await refresh();
+      expect(await role.innerText() === "Likely next: reviewer","Explicit pending request");
+      requested = false;
+      commit = sha;
+      state = "CHANGES_REQUESTED";
+      await refresh();
+      expect(await role.innerText() === "Likely next: PR author","Current change request");
+      expect(await next.locator("ol a").first().getAttribute("href") === reviewLink,"Link the change request");
+      requested = true;
+      await refresh();
+      expect(await role.innerText() === "Next person unclear","Conflicting requests");
+      requested = false;
+      commit = "b".repeat(40);
+      await refresh();
+      expect(await role.innerText() === "Next person unclear","Earlier change request");
+      state = "COMMENTED";
+      await refresh();
+      expect(await role.innerText() === "Next person unclear","No pending request");
+      expect(!(await links()).includes(reviewLink),"Stale signal after refresh");
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Role overflows viewport");
+      state = "COMMENTED";
+      requested = true;
+      commit = sha;
       gate = "blocked";
       await refresh();
       expect(await warning.count() === 0,"Explicit block must replace the fallback");
