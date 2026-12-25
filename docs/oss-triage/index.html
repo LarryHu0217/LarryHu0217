@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mVCeDE0UtrcSsL2yVpu15dv0XgNKWL+opm1vWE9LVy0='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bgtTyLsEcNwzQTNet/Wzq2dftC6nhJ2NMw0ROhLQRcg='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -146,6 +146,8 @@ a.row:hover { color:var(--green); background:#f7faf8; text-decoration:none; box-
 a.row:focus-visible { outline-offset:0 }
 .row-name { flex:1; min-width:0; overflow-wrap:anywhere }
 .row-name small { display:block; font-size:12px; font-weight:420; color:var(--muted); margin-top:3px }
+.row-name small:has(time) { display:flex; flex-wrap:wrap; column-gap:10px }
+a.row:focus-visible time::after { display:block; content:attr(title) }
 .mark { flex:none; width:19px; height:19px; display:grid; place-items:center; color:#718079 }
 .mark .icon { height:20px; width:20px; stroke-width:2.1 }
 .mark.solid { width:17px; height:17px; border-radius:50%; margin:1px; color:white }
@@ -782,6 +784,20 @@ const Triage = (() => {
       url: job ? row.html_url : pr.url + "/checks?check_run_id=" + row.id };
   }
 
+  function reviewAge(value, now = Date.now()) {
+    if (typeof value !== "string") return "";
+    const submitted = Date.parse(value);
+    if (!Number.isFinite(submitted) || submitted > now) return "";
+    // Require GitHub UTC timestamps. Date.parse alone can normalize impossible dates.
+    const iso = new Date(submitted).toISOString();
+    if (value !== iso && value !== iso.replace(".000Z","Z")) return "";
+    const minutes = Math.floor((now - submitted) / 60000);
+    if (!minutes) return "just now";
+    const [count, unit] = minutes < 60 ? [minutes,"minute"] :
+      minutes < 1440 ? [Math.floor(minutes / 60),"hour"] : [Math.floor(minutes / 1440),"day"];
+    return count + " " + unit + (count === 1 ? "" : "s") + " ago";
+  }
+
   function reviews(rows, pr, author) {
     // A later comment does not supersede a formal decision by the same reviewer.
     const byReviewer = new Map();
@@ -815,7 +831,7 @@ const Triage = (() => {
       byReviewer.set(key, {
         name: login, state: Object.hasOwn(labels, row.state) ? labels[row.state] : "Unknown",
         detail: !row.commit_id ? "Commit unknown" : row.commit_id === pr.sha ? "Current commit" : "Earlier commit",
-        url: pr.url + "#pullrequestreview-" + row.id
+        url: pr.url + "#pullrequestreview-" + row.id, submittedAt: row.submitted_at
       });
     }
     const people = [...byReviewer.values()].sort((a, b) =>
@@ -1269,7 +1285,7 @@ const Triage = (() => {
     return hints.length === 1 ? hints[0] : null;
   }
 
-  return { threadSnapshot, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
+  return { threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
 })();
 if (typeof module !== "undefined") module.exports = Triage;
 
@@ -1439,7 +1455,18 @@ if (typeof module !== "undefined") module.exports = Triage;
     const mark = el("span","mark " + tone + (solid ? " solid" : ""));
     mark.append(icon(name));
     const label = el("span","row-name",row.name);
-    if (row.detail) label.append(el("small","",row.detail));
+    if (row.detail) {
+      const detail = el("small","",row.detail);
+      const age = Triage.reviewAge(row.submittedAt);
+      if (age) {
+        const time = el("time","",age);
+        time.dateTime = row.submittedAt;
+        time.title = row.submittedAt.replace("T"," ").replace("Z"," UTC");
+        time.setAttribute("aria-label",age + ", submitted " + time.title);
+        detail.append(time);
+      }
+      label.append(detail);
+    }
     item.append(mark,label,el("span","state " + tone,row.state));
     if (row.url) item.append(icon("external","jump"));
     li.append(item);

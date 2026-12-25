@@ -250,16 +250,28 @@ test("review turn is tentative and requires a complete, passing PR", async () =>
   assert.equal(T.summary(pr),before);
 });
 
+test("review age uses completed units and omits invalid or future submissions", () => {
+  const now = Date.parse("2026-12-25T12:00:00Z");
+  for (const [seconds, label] of [[0,"just now"],[59,"just now"],[60,"1 minute ago"],
+    [3599,"59 minutes ago"],[3600,"1 hour ago"],[86399,"23 hours ago"],
+    [86400,"1 day ago"],[172800,"2 days ago"]])
+    assert.equal(T.reviewAge(new Date(now - seconds*1000).toISOString(),now),label);
+  for (const value of [undefined,null,0,"","yesterday","2026-02-30T12:00:00Z",
+    "2026-12-25","2026-12-25T12:00:01Z"])
+    assert.equal(T.reviewAge(value,now),"");
+});
+
 test("a formal decision and current comment coexist without changing the queue or reports", async () => {
   const user = {id:1, login:"first"};
-  const approval = {id:12,user,state:"APPROVED",commit_id:"b".repeat(40)};
-  const comment = {id:13,user,state:"COMMENTED",commit_id:sha};
+  const approval = {id:12,user,state:"APPROVED",commit_id:"b".repeat(40),submitted_at:"2026-12-21T10:00:00Z"};
+  const comment = {id:13,user,state:"COMMENTED",commit_id:sha,submitted_at:"2026-12-23T10:00:00Z"};
   for (const requested_reviewers of [[],[{login:"second"}]]) {
     const fields = {requested_reviewers,requested_teams:[]};
     const original = await inspect("clean",fields,"success",[approval]);
     for (const rows of [[approval,comment],[comment,approval]]) {
       const item = await inspect("clean",fields,"success",rows);
       assert.equal(item.extraComment,url+"#pullrequestreview-13");
+      assert.equal(item.people[0].submittedAt,approval.submitted_at);
       assert.equal(T.reviewTurn(item).label,"Next person unclear");
       assert.deepEqual(item.people,original.people);
       assert.deepEqual(T.priority(item),T.priority(original));
@@ -267,6 +279,19 @@ test("a formal decision and current comment coexist without changing the queue o
       assert.equal(T.summary(item),T.summary(original));
     }
   }
+});
+
+test("a timestamp alone cannot change advice, priority, comparisons or shared text", async () => {
+  const row = {id:12,user:{id:2,login:"reader"},state:"COMMENTED",commit_id:sha};
+  const a = await inspect("clean",{},"success",[row]);
+  const b = await inspect("clean",{},"success",[{...row,submitted_at:"2026-12-21T19:51:43Z"}]);
+  const compare = T.historyForTab();
+  compare(a);
+  assert.deepEqual(compare(b).lines,[]);
+  assert.deepEqual(T.reviewTurn(b),T.reviewTurn(a));
+  assert.deepEqual(T.priority(b),T.priority(a));
+  assert.equal(T.summary(b),T.summary(a));
+  assert.equal(T.handoff([{item:b}]),T.handoff([{item:a}]));
 });
 
 test("local thread snapshots reject incomplete or unrelated briefs and never trust foreign links", () => {
