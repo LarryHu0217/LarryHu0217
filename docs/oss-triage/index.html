@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-TQVsJogapYqrymZ5MZBNnXqh7QMNn68aJWjAKyWvTU8='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Gk0gnr3WSg7IdnK2dVOhXXP2ebNdI8IiG4QcZAbbiYY='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -463,6 +463,7 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
 .challenge { background:var(--pale); color:var(--green); border-color:#bedccd; white-space:nowrap }
 .decision { border-top:1px solid var(--line); margin-top:20px; padding-top:16px; font-size:14px; color:var(--body) }
 .decision h4 { margin:0 0 5px; color:var(--ink); font-size:15px }
+.decision-actions { display:flex; flex-wrap:wrap; column-gap:8px }
 .decision .btn { margin-top:10px; color:var(--green); white-space:normal }
 .decision .fine { font-size:12px; color:var(--muted); margin-top:8px }
 @media(max-width:480px) {
@@ -1726,7 +1727,7 @@ if (typeof module !== "undefined") module.exports = Triage;
     return box;
   }
 
-  function decisionPrompt(sample) {
+  function decisionPrompt({sample, kind}) {
     const box = el("div", "decision");
     if (sample) {
       box.append(el("h4", "", "What about your own PR?"),
@@ -1739,9 +1740,16 @@ if (typeof module !== "undefined") module.exports = Triage;
       // No link parameters or PR data. Sharing is a separate action on GitHub.
       const share = external("Share feedback on GitHub", "https://github.com/LarryHu0217/oss-triage/issues/1", "btn");
       share.append(icon("external"));
+      const actions = el("div", "decision-actions");
+      if (kind === "pull") {
+        const template = "Public PR link (optional): ___\nI planned to ___.\nThe inspector suggested ___.\nI decided to ___ because ___.";
+        actions.append(button("Copy feedback template", "btn", event =>
+          copy(template, event.currentTarget, "Feedback template copied."), "copy"));
+      }
+      actions.append(share);
       box.append(el("h4", "", "What did you decide?"),
         el("p", "", "I planned to ___. The inspector suggested ___. I decided to ___ because ___."),
-        share, el("p", "fine", "Optional public reply. Include the public PR link if safe. Wrong suggestions help too."));
+        actions, el("p", "fine", "Optional public reply. Include the public PR link if safe. Wrong suggestions help too."));
     }
     return box;
   }
@@ -1912,7 +1920,7 @@ if (typeof module !== "undefined") module.exports = Triage;
       extra.append(external("Open review",item.extraComment));
       aside.append(extra);
     }
-    aside.append(decisionPrompt(item.sample));
+    aside.append(decisionPrompt(item));
     return aside;
   }
 
