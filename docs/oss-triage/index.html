@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-X0CycNNwaOoJPbkNJw7g7u/8C6kuXGD0zjTa8ixCBNk='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Gk0gnr3WSg7IdnK2dVOhXXP2ebNdI8IiG4QcZAbbiYY='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -379,6 +379,7 @@ body { background:radial-gradient(ellipse 70% 360px at 53% 0,#e7f4ed85,transpare
 .queue-columns,.queue-row { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 17% 20% 17px; align-items:center; column-gap:16px; padding-inline:26px }
 .queue-columns { background:#f7faf8; min-height:36px; color:var(--muted); font-size:12px; font-weight:560; border-bottom:1px solid var(--light) }
 .queue-lines>li+li { border-top:1px solid var(--light) }
+.queue-base-pr { margin:0 12px 10px; font-size:13px; overflow-wrap:anywhere }
 .queue-row { text-align:left; min-height:77px; padding-block:14px; white-space:normal; transition:background .13s }
 .queue-row:focus-visible { outline-offset:-3px }
 .queue-row:hover,.queue-row:focus-visible { background:#f4faf6 }
@@ -937,6 +938,7 @@ const Triage = (() => {
     const status = latest.merged_at ? "Merged" : latest.state === "closed" ? "Closed" :
       latest.draft ? "Draft" : "Open";
     return {...pr, title: text(latest.title), status, branch: text(latest.head.ref), base: text(latest.base.ref),
+      headBranch: branchIdentity(latest.head), baseBranch: branchIdentity(latest.base),
       mergeBlocked: latest.state === "open" && latest.mergeable_state === "blocked",
       mergeState: ["clean","blocked","unstable","behind","dirty","draft","has_hooks"].includes(latest.mergeable_state)
         ? latest.mergeable_state : "unknown",
@@ -949,6 +951,11 @@ const Triage = (() => {
       requestsKnown: Array.isArray(latest.requested_reviewers) && Array.isArray(latest.requested_teams),
       people, extraComment, authorReplied, earlierReview, requested: [...(latest.requested_reviewers || []).map(p => "@" + text(p.login)),
         ...(latest.requested_teams || []).map(t => text(t.slug))]};
+  }
+
+  function branchIdentity(branch) {
+    return validId(branch?.repo?.id) && typeof branch.ref === "string" && branch.ref
+      ? {repoId:branch.repo.id, ref:branch.ref} : null;
   }
 
   // Only compare complete snapshots of the same PR. No storage or extra requests.
@@ -2114,6 +2121,17 @@ if (typeof module !== "undefined") module.exports = Triage;
     report.append(panel);
   }
 
+  function draftBasePr(item) {
+    if (item?.kind !== "pull" || item.status !== "Draft" || item.sample || !item.baseBranch) return null;
+    const base = item.baseBranch;
+    const matches = batch.map(row => row.item).filter(pr =>
+      pr?.kind === "pull" && !pr.sample && ["Draft","Open"].includes(pr.status) &&
+      refKey(pr) !== refKey(item) && pr.repo.toLowerCase() === item.repo.toLowerCase() &&
+      pr.headBranch?.repoId === base.repoId && pr.headBranch.ref === base.ref
+    );
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   function showQueue(move=false) {
     cancelConversation();
     parentIssue = current = null;
@@ -2157,6 +2175,12 @@ if (typeof module !== "undefined") module.exports = Triage;
       const line = queueRow(row);
       rows.set(row.item,line);
       li.append(line);
+      const base = draftBasePr(row.item);
+      if (base) {
+        const note = el("p","queue-base-pr","Targets the branch from ");
+        note.append(external("PR #" + base.number,base.url),".");
+        li.append(note);
+      }
       lines.append(li);
     }
     const note=el("p","queue-note",sample ?
