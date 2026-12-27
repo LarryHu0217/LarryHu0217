@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Fm40RS5Bh55Tqjl/lqKForMTfk/jxlyYtZEC8G8VxQc='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7ybxVoLsynt+46BGnXmnT4AOamujx9uA1L133wsOiqc='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -474,6 +474,23 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
   .examples>span { display:none }
   .challenge span { display:none }
 }
+#watchlist { margin-top:16px; padding:12px 16px; border:1px solid #c9e0d6; border-radius:12px; background:#f5faf7; color:var(--body); font-size:14px }
+#watch-count { cursor:pointer; color:var(--green); font-weight:650 }
+#watchlist p { margin-top:6px }
+#saved-prs { margin:4px 0 12px; padding:0; list-style:none }
+.watch-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; font-size:13px; color:var(--body) }
+.watch-row>* { min-width:0; overflow-wrap:anywhere; white-space:normal }
+#saved-prs li { border-bottom:1px solid #dce9e1; padding:6px 0 }
+#saved-prs button:first-child { flex:1 1 200px; justify-content:start; text-align:left; color:var(--green) }
+.watch-save { margin-top:14px }
+.watch-save .btn { font-size:13px; min-height:34px }
+.watch-save span { flex:1 1 230px }
+#watch-message { color:var(--amber) }
+@media(max-width:600px) {
+  #saved-prs li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 10px; padding-bottom:10px }
+  #saved-prs span { grid-area:2/1/3/3 }
+  #saved-prs button:last-child { grid-area:1/2 }
+}
 </style>
 </head>
 <body>
@@ -572,6 +589,16 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
       </div>
       <span class="privacy" id="hint"><svg class="icon"><use href="#i-shield"/></svg>Read-only · No sign-in</span>
     </div>
+    <details id="watchlist" hidden>
+      <summary id="watch-count">My PR watchlist</summary>
+      <p>Check one PR or the whole list. Only complete checks replace saved results.</p>
+      <ul id="saved-prs"></ul>
+      <div class="watch-row">
+        <button type="button" class="btn" id="check-saved">Check saved PRs</button>
+        <button type="button" class="plain" id="clear-watch">Clear saved history</button>
+      </div>
+      <div role="status" id="watch-message"></div>
+    </details>
     <p class="sr" id="notice" role="status" aria-live="polite"></p>
     <div id="error" role="alert" hidden></div>
   </section>
@@ -613,14 +640,15 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
   <p>Paste up to five public GitHub PR or issue links, one per line. Short references like <code>owner/repo#123</code> work too. Press Shift + Enter to add a new line on desktop. Select <strong>Inspect</strong> when you’re ready. Examples use fictional data and work offline.</p>
   <h3>Triage queue</h3>
   <p>Duplicate links count once. The queue groups urgent items first. Select a row to inspect it, or preview a short update to share. Choose <strong>Links only</strong> to copy the public links you inspected and paste them back later. Links that could not be read are omitted. Nothing gets posted. The queue stays in this tab until you start a new inspection or reload.</p>
-  <p>GitHub limits anonymous reads. For two open PRs in the same repository, <strong>Check merge order</strong> optionally reads up to 100 conversation comments per PR in two extra requests. It looks for explicit wording in English. Refresh clears the hint. A PR normally takes five requests and an issue takes two. A short reference or a PR with no checks can require an extra lookup. Links are checked one at a time. Stop keeps completed results. Use <strong>Refresh all</strong> to recheck the displayed queue, or open a row to refresh just that item. PR changes compare the latest results with the last complete check in this tab. The page remembers up to five PRs until you reload.</p>
+  <p>GitHub limits anonymous reads. For two open PRs in the same repository, <strong>Check merge order</strong> optionally reads up to 100 conversation comments per PR in two extra requests. It looks for explicit wording in English. Refresh clears the hint. A PR normally takes five requests and an issue takes two. A short reference or a PR with no checks can require an extra lookup. Links are checked one at a time. Stop keeps completed results. Use <strong>Refresh all</strong> to recheck the displayed queue, or open a row to refresh just that item. Open a complete PR result and select <strong>Save PR on this device</strong> to compare it across visits.</p>
   <h3>Pull requests</h3>
   <p>See check runs, commit statuses and each reviewer’s latest decision. Select a job to inspect it on GitHub. If checks are missing, the page looks for a workflow needing action on the same branch and commit. Confirm the PR on GitHub before acting. Reviews on earlier commits are labeled. Anonymous results can miss merge blocks even with passing checks and approval. Check the merge box on GitHub or use the optional signed-in command in your own terminal. Your GitHub credentials stay outside this page.</p>
   <h3>Issues</h3>
   <p>See assignees and pull requests mentioned in the timeline. Select Inspect next to a PR to check it here. An unlinked PR can still exist, so search the repository before starting work.</p>
   <h3>Data &amp; privacy</h3>
-  <p>Live inspection sends the repository name and item number directly to GitHub’s public API without login credentials. Submit public links only. This page uses no persistent history and makes no changes on GitHub.</p>
-  <p>Use Refresh to compare a PR with its last complete check. This page remembers up to five PRs in this tab until reload. A busy repository may exceed the three-page limit per list. The page flags unavailable data.</p>
+  <p>Live inspection sends the repository name and item number directly to GitHub’s public API without login credentials. Submit public links only. This page makes no changes on GitHub. Unsaved comparisons stay in this tab until reload.</p>
+  <p>Use Refresh to compare a PR with its last complete check. Your optional watchlist keeps up to five public links, each with its latest complete check time, commit ID, status, counts and fingerprints of checks and reviews in this browser. Other users of this browser profile and pages on this site may access them. Remove a PR or choose <strong>Clear saved history</strong> to delete saved data. No background checks run.</p>
+  <p>Incomplete checks leave the last saved comparison point intact. A busy repository may exceed the three-page limit per list. The page flags unavailable data.</p>
 </dialog>
 <dialog id="cli" aria-labelledby="cli-title">
   <button type="button" class="plain close" data-close aria-label="Close"><svg class="icon"><use href="#i-fail"/></svg></button>
@@ -961,7 +989,7 @@ const Triage = (() => {
       ? {repoId:branch.repo.id, ref:branch.ref} : null;
   }
 
-  // Only compare complete snapshots of the same PR. No storage or extra requests.
+  // Only compare complete snapshots of the same PR. No extra requests.
   function snapshot(item) {
     const counts = rows => {
       const tally = new Map();
@@ -1015,6 +1043,42 @@ const Triage = (() => {
       if (before.hold !== now.hold) add("Checks changed", now.hold ? "Workflow needs attention" : "Workflow hold no longer reported");
     }
     return {time:before.time, lines, labels:[...labels]};
+  }
+
+  async function savedSnapshot(item) {
+    ensure(validTarget(item) && !item.gaps.length && item.requestsKnown);
+    const {time, ...row} = snapshot(item);
+    for (const key of ["jobs","people","reviewers"]) {
+      const bytes = new TextEncoder().encode(row[key]);
+      const hash = await crypto.subtle.digest("SHA-256",bytes);
+      row[key] = Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
+    }
+    return {url:item.url, at:item.checkedAt, ...row};
+  }
+
+  // Local data can be edited by other pages on this origin. Never trust
+  // stored URLs as API destinations, or load arbitrary text into comparisons.
+  function decodeWatch(raw) {
+    ensure(raw.length <= 16384);
+    const rows = JSON.parse(raw);
+    ensure(Array.isArray(rows) && rows.length <= 5);
+    const unique = new Set();
+    const counts = value => typeof value === "string" && value.length <= 256 &&
+      (value === "none reported" || value.split(", ").every(part =>
+        /^\d{1,4} (passed|failed|pending|cancelled|action required|timed out|skipped|neutral|unknown|approved|change requests?|commented|dismissed)$/.test(part)));
+    for (const row of rows) {
+      const ref = parse(row.url);
+      ensure(ref.kind === "pull" && ref.url === row.url && !unique.has(row.url.toLowerCase()));
+      unique.add(row.url.toLowerCase());
+      ensure(Object.keys(row).length === 13 && Number.isSafeInteger(row.at) && row.at > 0 &&
+        row.at <= Date.now() && typeof row.head === "string" && fullSha.test(row.head) &&
+        ["Open","Draft","Closed","Merged"].includes(row.status) &&
+        [row.jobs,row.people,row.reviewers].every(v=>typeof v === "string" && /^[a-f0-9]{64}$/.test(v)) &&
+        counts(row.checks) && counts(row.reviews) && Number.isSafeInteger(row.requested) && row.requested >= 0 &&
+        typeof row.hold === "boolean" && ["unknown","reported","none reported"].includes(row.conflicts) &&
+        ["closed","unverified","blocked","unstable","behind","dirty","draft","has_hooks","unknown"].includes(row.gate));
+    }
+    return rows;
   }
 
   function historyForTab() {
@@ -1100,7 +1164,8 @@ const Triage = (() => {
       try {
         progress(results.length,target);
         const item = await read(target,local.signal);
-        item.time = new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+        item.checkedAt = Date.now();
+        item.time = new Date(item.checkedAt).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
         results.push({target,item});
       } catch (err) {
         const error = signal.aborted ? "Inspection stopped." : local.signal.aborted ?
@@ -1296,7 +1361,7 @@ const Triage = (() => {
     return hints.length === 1 ? hints[0] : null;
   }
 
-  return { threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
+  return { savedSnapshot, decodeWatch, changes, validTarget, threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
 })();
 if (typeof module !== "undefined") module.exports = Triage;
 
@@ -1434,6 +1499,7 @@ if (typeof module !== "undefined") module.exports = Triage;
     actions.append(button("Copy summary","btn",ev => copy(Triage.summary(item),ev.currentTarget),"copy"));
     line.append(id,actions);
     box.append(line,el("h2","",item.title),meta(item));
+    if (Triage.validTarget(item) && !item.gaps.length && item.requestsKnown) box.append(watchControl(item));
     const diff = item.comparison;
     if (diff) {
       const note = el("div","comparison");
@@ -1990,8 +2056,163 @@ if (typeof module !== "undefined") module.exports = Triage;
       ({name,state:i < 2 ? "Passed" : "Pending"})) };
   const demoBatch = [green,examples.pull,examples.issues,waiting].map(item=>({item}));
   let batch = null;
-  const compare = Triage.historyForTab();
+  let compare = Triage.historyForTab();
   const refKey = x => x.repo.toLowerCase() + "#" + x.number;
+  // Store one bounded baseline per opted-in PR. Compare identities without
+  // persisting job labels, reviewer names, links to runs or full API responses.
+  const watchKey = "oss-triage.watch.v1";
+  const watchDate = at => new Date(at).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+  let saved = [], watchError = "";
+  function loadWatch() {
+    try {
+      const raw = localStorage.getItem(watchKey);
+      saved = raw === null ? [] : Triage.decodeWatch(raw);
+      watchError = "";
+    } catch {
+      saved = [];
+      watchError = "Cannot read saved PRs. Check browser storage or clear saved history.";
+    }
+  }
+  function writeWatch(next) {
+    try {
+      if (next.length) localStorage.setItem(watchKey,JSON.stringify(next));
+      else localStorage.removeItem(watchKey);
+      saved = next;
+      watchError = "";
+      return true;
+    } catch {
+      watchError = "Watchlist was not updated. Check browser storage and try again.";
+      return false;
+    }
+  }
+  function watched(item) {
+    return saved.find(row => row.url.toLowerCase() === item.url.toLowerCase());
+  }
+  function renderWatch(message = "") {
+    const box = $("#watchlist"), list = $("#saved-prs");
+    box.hidden = !saved.length && !watchError;
+    $("#watch-count").textContent = "My PR watchlist · " + saved.length + "/5";
+    $("#check-saved").disabled = !saved.length;
+    list.replaceChildren();
+    for (const row of saved) {
+      const ref = Triage.parse(row.url), name = ref.repo + "#" + ref.number;
+      const line = el("li","watch-row");
+      const check = button(name,"plain",()=>checkSaved(row.url));
+      check.setAttribute("aria-label","Check " + name);
+      const remove = button("Remove","plain",()=> {
+        removeWatch(row.url);
+        (box.hidden ? target : $("#watch-count")).focus();
+      });
+      remove.setAttribute("aria-label","Remove " + name);
+      line.append(check,el("span","","Last full check · " + watchDate(row.at)),remove);
+      list.append(line);
+    }
+    $("#watch-message").textContent = watchError;
+    if (watchError) box.open = true;
+    const toggle = $("#watch-toggle");
+    if (toggle && current) {
+      toggle.textContent = watched(current) ? "Remove from watchlist" : "Save PR on this device";
+      toggle.nextElementSibling.textContent = watchHint;
+    }
+    if (message || watchError) announce(watchError || message);
+  }
+  function removeWatch(url) {
+    loadWatch();
+    if (watchError) return renderWatch();
+    const ok = writeWatch(saved.filter(row => row.url !== url));
+    renderWatch(ok ? "PR removed from this device." : "");
+  }
+  const watchHint = "Saves the public link and latest check locally. No automatic refresh.";
+  function watchControl(item) {
+    const line = el("div","watch-row watch-save");
+    const toggle = button(watched(item) ? "Remove from watchlist" : "Save PR on this device","btn",async () => {
+      loadWatch();
+      if (watchError) return renderWatch();
+      if (watched(item)) return removeWatch(item.url);
+      if (saved.length >= 5) return announceLimit();
+      toggle.disabled = true;
+      try {
+        const row = await Triage.savedSnapshot(item);
+        if (!toggle.isConnected) return;
+        loadWatch();
+        if (watchError || watched(item)) return renderWatch();
+        if (saved.length >= 5) return announceLimit();
+        if (writeWatch([...saved,row])) {
+          $("#watchlist").open = true;
+          renderWatch("Saved on this device. Check your watchlist to compare later.");
+        } else renderWatch();
+      } catch {
+        line.lastChild.textContent = "Cannot save a comparison in this browser.";
+      } finally { toggle.disabled = false; }
+    });
+    function announceLimit() {
+      $("#watchlist").open = true;
+      line.lastChild.textContent = "Five PRs saved. Remove one before saving another.";
+      announce(line.lastChild.textContent);
+    }
+    toggle.id = "watch-toggle";
+    line.append(toggle,el("span","",watchHint));
+    return line;
+  }
+  async function checkSaved(input) {
+    if (active || !input) return;
+    $("#watchlist").open = false;
+    await inspect(input,{refreshing:true});
+    if (current && document.activeElement === document.body) jumpToReport();
+  }
+  $("#check-saved").addEventListener("click",()=> {
+    checkSaved(saved.map(row=>row.url).join("\n"));
+  });
+  $("#clear-watch").addEventListener("click",()=> {
+    if (!window.confirm("Remove all saved PRs and comparison history from this browser?")) return;
+    if (writeWatch([])) {
+      compare = Triage.historyForTab();
+      for (const item of [current,...(batch || []).map(row=>row.item)]) if (item) delete item.comparison;
+      if (current) present(current);
+      else if (batch) showQueue();
+      target.focus();
+    }
+    renderWatch("Saved PRs and comparison history cleared.");
+  });
+  window.addEventListener("storage",event=>{
+    if (event.key === watchKey || event.key === null) { loadWatch(); renderWatch(); }
+  });
+  loadWatch();
+  renderWatch();
+
+  async function recordChecks(rows,controller) {
+    loadWatch();
+    const updates = new Map();
+    for (const {item} of rows) {
+      if (!item || !Triage.validTarget(item) || !watched(item) || item.gaps.length || !item.requestsKnown) continue;
+      try { updates.set(item,await Triage.savedSnapshot(item)); }
+      catch { updates.set(item,null); }
+    }
+    if (active !== controller) return;
+    loadWatch();
+    const next = saved.slice();
+    let dirty = false, failed = false;
+    for (const {item} of rows) {
+      if (!item) continue;
+      item.comparison = compare(item);
+      if (!Triage.validTarget(item)) continue;
+      const prior = watched(item);
+      if (!prior) continue;
+      const now = updates.get(item);
+      if (!now || prior.at > now.at) {
+        item.comparison = {incomplete:true};
+        if (now === null) failed = true;
+        continue;
+      }
+      item.comparison = Triage.changes({...prior,time:watchDate(prior.at)},now);
+      next[saved.indexOf(prior)] = now;
+      dirty = true;
+    }
+    if (dirty) writeWatch(next);
+    if (failed) watchError = "A saved comparison was unavailable. The previous check was kept.";
+    renderWatch();
+  }
+
   function entryFor(ref) {
     return batch?.find(row => refKey(row.item || row.target) === refKey(ref));
   }
@@ -2051,7 +2272,7 @@ if (typeof module !== "undefined") module.exports = Triage;
       const turn = Triage.reviewTurn(item);
       if (turn) body.append(el("span","queue-turn",turn.label));
       const labels = item.comparison?.labels;
-      const text = item.gaps.length ? "Check incomplete" : !labels ? "First check" :
+      const text = item.gaps.length || item.comparison?.incomplete ? "Check incomplete" : !labels ? "First check" :
         labels.join(" · ") || "No change";
       body.append(el("span",labels?.length ? "queue-change changed" : "queue-change",text));
     }
@@ -2200,7 +2421,7 @@ if (typeof module !== "undefined") module.exports = Triage;
     const note=el("p","queue-note",sample ?
       "Fictional examples. Open a row to see checks and next steps." :
       batch.some(row=>row.item?.kind === "pull") ?
-      "Sorted by priority. PR changes are measured since the last full check in this tab." :
+      "Sorted by priority. Changes are since the last full check. Open a PR to save it on this device." :
       "Sorted by priority. Open an item to see details or refresh it.");
     note.prepend(icon("queue"));
     report.replaceChildren(header,columns,lines,note);
@@ -2266,7 +2487,8 @@ if (typeof module !== "undefined") module.exports = Triage;
       if (active!==controller) return;
       // Update history only on fresh reads, never when reopening a queue row.
       if (many || !controller.signal.aborted) {
-        for (const row of rows) if (row.item) row.item.comparison = compare(row.item);
+        await recordChecks(rows,controller);
+        if (active !== controller) return;
       }
       if (many) {
         batch=rows;

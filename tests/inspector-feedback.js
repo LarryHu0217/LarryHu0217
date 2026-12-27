@@ -44,7 +44,7 @@ async page => {
     expect(!await control.count(),"Template in issue");
     await inspect("pull/7");
     await control.waitFor();
-    const share = page.locator(".decision a");
+    const share = page.getByRole("link",{name:"Share feedback on GitHub",exact:true});
     expect(await share.getAttribute("href") === "https://github.com/LarryHu0217/oss-triage/issues/1","Share URL");
     expect(await button("Copy summary").count() === 1,"Summary missing");
     const before = calls.length;
