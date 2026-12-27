@@ -355,3 +355,39 @@ test("an earlier external comment can prompt another look without assigning resp
     assert.equal(T.reviewTurn(pr).url,undefined);
   }
 });
+
+test("daily summary requires comparable PRs from a single run and excludes issues", async () => {
+  const item = {...await inspect("clean"),checkedAt:Date.UTC(2024,1,1),requestsKnown:true};
+  const compare = T.historyForTab();
+  const row = {item};
+  assert.equal(T.dailySummary([row]),null);
+  compare(item);
+  item.comparison = compare(item);
+  const issue = {item:{...item,kind:"issues",linked:[],number:90}};
+  const rows = [row,issue,{target:{kind:"pull"},skipped:true,error:"@private-error"}];
+  const before = [T.handoff(rows),T.links(rows)];
+  const result = T.dailySummary(rows,true);
+  assert.equal(result.unchanged,1);
+  assert.match(result.text,/1 of 2 PRs checked in full/);
+  assert.match(result.text,/Not checked: 1/);
+  assert.doesNotMatch(result.text,/@|#90|private-error/);
+  assert.deepEqual([T.handoff(rows),T.links(rows)],before);
+  assert.equal(T.dailySummary([row,{...issue,singleRefresh:true}]),null);
+  assert.equal(T.dailySummary([{item:{...item,sample:true}}]),null);
+  assert.equal(T.dailySummary([{item:{...item,repo:"@unsafe/widgets"}}]),null);
+});
+
+test("daily summary reports same-count replacements without raw names or stale deltas", async () => {
+  const a={...await inspect("clean"),checkedAt:Date.UTC(2024,1,1),requestsKnown:true};
+  const b={...a,checks:[{...a.checks[0],name:"@secret-job"}],
+    people:[{...a.people[0],name:"@secret-user"}]};
+  const compare=T.historyForTab();
+  compare(a);
+  b.comparison=compare(b);
+  const text=T.dailySummary([{item:b}]).text;
+  assert.match(text,/Checks changed/);
+  assert.match(text,/Review activity/);
+  assert.doesNotMatch(text,/@|secret|Demo|build|reviewer/);
+  b.comparison=compare(b);
+  assert.doesNotMatch(T.dailySummary([{item:b}]).text,/Checks changed|Review activity/);
+});

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7ybxVoLsynt+46BGnXmnT4AOamujx9uA1L133wsOiqc='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-W/+noqqNGby8/XsMdiQ0e03lOTTDotXLUj1Pxj6Z7/Y='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -403,7 +403,13 @@ body { background:radial-gradient(ellipse 70% 360px at 53% 0,#e7f4ed85,transpare
 .queue-note { border-top:1px solid var(--line); margin:0; color:var(--muted); font-size:13px; gap:9px; padding:14px 26px; line-height:1.45 }
 .queue-note .icon { width:16px; color:var(--green) }
 #handoff { width:min(92%,568px) }
-#formats { display:flex; gap:7px; margin-bottom:12px }
+#formats { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px }
+#unchanged-option { display:flex; align-items:center; gap:6px; min-height:36px; font-size:14px; margin-bottom:5px; cursor:pointer }
+#unchanged-option input { margin:0; accent-color:var(--green) }
+@media(max-width:420px) {
+  #formats { gap:4px }
+  #formats .chip { padding-inline:6px; font-size:12px }
+}
 #copy-notice { display:inline-block; color:var(--green); font-size:14px; margin:8px }
 #handoff textarea { display:block; max-height:44dvh }
 dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line); border-radius:9px; font:13px/1.55 var(--mono); margin-bottom:14px; overflow-wrap:anywhere; resize:vertical }
@@ -639,7 +645,7 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
   <h2 id="guide-title">How it works</h2>
   <p>Paste up to five public GitHub PR or issue links, one per line. Short references like <code>owner/repo#123</code> work too. Press Shift + Enter to add a new line on desktop. Select <strong>Inspect</strong> when you’re ready. Examples use fictional data and work offline.</p>
   <h3>Triage queue</h3>
-  <p>Duplicate links count once. The queue groups urgent items first. Select a row to inspect it, or preview a short update to share. Choose <strong>Links only</strong> to copy the public links you inspected and paste them back later. Links that could not be read are omitted. Nothing gets posted. The queue stays in this tab until you start a new inspection or reload.</p>
+  <p>Duplicate links count once. The queue groups urgent items first. Select a row to inspect it, or preview a short update to share. After a full queue refresh, choose <strong>Changes</strong> for a daily PR summary since each PR’s last complete check. Choose <strong>Links only</strong> to copy the public links you inspected and paste them back later. Links that could not be read are omitted. Nothing gets posted. The queue stays in this tab until you start a new inspection or reload.</p>
   <p>GitHub limits anonymous reads. For two open PRs in the same repository, <strong>Check merge order</strong> optionally reads up to 100 conversation comments per PR in two extra requests. It looks for explicit wording in English. Refresh clears the hint. A PR normally takes five requests and an issue takes two. A short reference or a PR with no checks can require an extra lookup. Links are checked one at a time. Stop keeps completed results. Use <strong>Refresh all</strong> to recheck the displayed queue, or open a row to refresh just that item. Open a complete PR result and select <strong>Save PR on this device</strong> to compare it across visits.</p>
   <h3>Pull requests</h3>
   <p>See check runs, commit statuses and each reviewer’s latest decision. Select a job to inspect it on GitHub. If checks are missing, the page looks for a workflow needing action on the same branch and commit. Confirm the PR on GitHub before acting. Reviews on earlier commits are labeled. Anonymous results can miss merge blocks even with passing checks and approval. Check the merge box on GitHub or use the optional signed-in command in your own terminal. Your GitHub credentials stay outside this page.</p>
@@ -676,8 +682,10 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
   <p id="copy-help">Preview before sharing. No messages are sent.</p>
   <div id="formats" role="group" aria-label="Update format">
     <button class="chip" id="format-text" type="button" aria-pressed="true">Summary</button>
+    <button class="chip" id="format-changes" type="button" aria-pressed="false" hidden>Changes</button>
     <button class="chip" id="format-links" type="button" aria-pressed="false">Links only</button>
   </div>
+  <label id="unchanged-option" hidden><input type="checkbox" id="include-unchanged"> Include unchanged PRs</label>
   <textarea aria-label="Team update preview" rows="11" readonly spellcheck="false"></textarea>
   <button class="btn primary" type="button" id="copy-update"><svg class="icon"><use href="#i-copy"/></svg><span id="copy-label">Copy update</span></button>
   <span role="status" id="copy-notice"></span>
@@ -1042,7 +1050,7 @@ const Triage = (() => {
       if (before.conflicts !== now.conflicts) add("Merge status changed", "Conflicts " + before.conflicts + " → " + now.conflicts);
       if (before.hold !== now.hold) add("Checks changed", now.hold ? "Workflow needs attention" : "Workflow hold no longer reported");
     }
-    return {time:before.time, lines, labels:[...labels]};
+    return {time:before.time, at:before.at, lines, labels:[...labels]};
   }
 
   async function savedSnapshot(item) {
@@ -1090,7 +1098,7 @@ const Triage = (() => {
       if (item.gaps.length) return previous ? {incomplete:true} : null;
       const now = snapshot(item);
       recent.delete(key);
-      recent.set(key,now);
+      recent.set(key,{...now,at:item.checkedAt});
       if (recent.size > 5) recent.delete(recent.keys().next().value);
       return previous ? changes(previous,now) : null;
     };
@@ -1154,7 +1162,7 @@ const Triage = (() => {
     let stopped = "";
     for (const target of targets) {
       if (signal.aborted || stopped) {
-        results.push({target,error:"Not checked. " + (stopped || "Inspection stopped.")});
+        results.push({target,skipped:true,error:"Not checked. " + (stopped || "Inspection stopped.")});
         continue;
       }
       const local = new AbortController();
@@ -1170,7 +1178,7 @@ const Triage = (() => {
       } catch (err) {
         const error = signal.aborted ? "Inspection stopped." : local.signal.aborted ?
           "GitHub took too long to respond." : message(err);
-        results.push({target,error});
+        results.push({target,error,limited:err instanceof Pause});
         if (err instanceof Pause) stopped = error;
       } finally {
         clearTimeout(timer);
@@ -1258,6 +1266,55 @@ const Triage = (() => {
   }
 
   // Plain text, with no PR titles, check names or @mentions from arbitrary repositories.
+  // Only compare one queue scan. Never include raw API errors or unverified links.
+  function dailySummary(rows, expand=false) {
+    if (rows.some(r=>r.singleRefresh || r.item?.sample)) return null;
+    const changed=[], first=[], incomplete=[], unchanged=[];
+    let missing=0, limited=0, skipped=0, caveat=false;
+    const date = new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",
+      hour:"2-digit",minute:"2-digit",timeZoneName:"short"});
+    for (const {item,target,skipped:notChecked,limited:rateLimited} of ordered(rows)) {
+      if (!item) {
+        if (target.kind !== "pull") continue;
+        missing++;
+        if (notChecked) skipped++;
+        else if (rateLimited) limited++;
+        continue;
+      }
+      if (!validTarget(item)) continue;
+      const ref=item.repo+"#"+item.number, diff=item.comparison;
+      if (item.gaps.length || diff?.incomplete || !item.requestsKnown || (diff && !Number.isSafeInteger(diff.at))) {
+        incomplete.push(ref+" · "+(item.gaps.some(g=>g.startsWith("Reviews unavailable")) ?
+          "Reviews unavailable" : "Comparison unavailable"));
+        continue;
+      }
+      const current=" · Now: "+priority(item).label;
+      if (unverified(item)) caveat=true;
+      if (!diff) { first.push(ref+current); continue; }
+      const since=ref+" · Since "+date.format(diff.at);
+      if (!diff.labels.length) { unchanged.push(since+current); continue; }
+      // Only fixed categories and count transitions belong in the shared preview.
+      const details=diff.labels.map(label=>{
+        if (label==="Checks changed") return diff.lines.find(l=>l.startsWith("Checks · ")) || label;
+        if (label==="Review activity") return diff.lines.find(l=>l.startsWith("Reviews · ")) || label;
+        return label;
+      });
+      changed.push(since+" · "+details.join(", ")+current);
+    }
+    if (!changed.length && !unchanged.length) return null;
+    const complete=changed.length+unchanged.length+first.length;
+    const lines=["Daily PR summary",complete+" of "+(complete+incomplete.length+missing)+" PRs checked in full",
+      changed.length+" changed · "+first.length+(first.length===1 ? " first check · " : " first checks · ")+unchanged.length+" unchanged"];
+    for (const [label,group] of [["Changed",changed],["First check",first],["Incomplete",incomplete]]) {
+      if (group.length) lines.push("",label+" ("+group.length+")",...group);
+    }
+    if (missing) lines.push("","Unavailable ("+missing+") · Unverified links omitted"+
+      (limited ? " · Rate limited: "+limited : "")+(skipped ? " · Not checked: "+skipped : ""));
+    if (expand && unchanged.length) lines.push("","Unchanged",...unchanged);
+    if (caveat) lines.push("",mergeWarning+". Check the merge box on GitHub.");
+    return {text:lines.join("\n"),unchanged:unchanged.length};
+  }
+
   function handoff(rows) {
     const demo = rows.some(r => r.item?.sample);
     const lines = [demo ? "GitHub triage · fictional example" : "GitHub triage · public snapshot"];
@@ -1361,7 +1418,7 @@ const Triage = (() => {
     return hints.length === 1 ? hints[0] : null;
   }
 
-  return { savedSnapshot, decodeWatch, changes, validTarget, threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
+  return { savedSnapshot, decodeWatch, changes, validTarget, threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, dailySummary, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
 })();
 if (typeof module !== "undefined") module.exports = Triage;
 
@@ -2298,20 +2355,29 @@ if (typeof module !== "undefined") module.exports = Triage;
     if (!item) line.setAttribute("aria-label","Inspect " + source.repo + "#" + source.number + " separately. " + error);
     return line;
   }
-  function formatUpdate(asLinks) {
+  function formatUpdate(format) {
+    const daily=Triage.dailySummary(batch,$("#include-unchanged").checked);
+    const changes=format==="changes" && !!daily, links=format==="links";
     $("#formats").hidden=batch===demoBatch;
-    $("#format-text").setAttribute("aria-pressed",String(!asLinks));
-    $("#format-links").setAttribute("aria-pressed",String(asLinks));
-    $("#handoff textarea").value=asLinks ? Triage.links(batch) : Triage.handoff(batch);
-    $("#handoff textarea").scrollTop=0;
-    $("#copy-help").textContent=asLinks ?
+    $("#format-changes").hidden=!daily;
+    $("#unchanged-option").hidden=!changes || !daily.unchanged;
+    for (const key of ["text","changes","links"])
+      $("#format-"+key).setAttribute("aria-pressed",String(format===key));
+    const area=$("#handoff textarea");
+    area.value=links ? Triage.links(batch) : changes ? daily.text : Triage.handoff(batch);
+    area.scrollTop=0;
+    $("#copy-help").textContent=links ?
       "Paste these links back into oss-triage to check again. Unverified links are omitted." :
+      changes ? "Each PR uses its last complete check. Issues are excluded. Nothing is sent." :
+      batch.some(r=>r.singleRefresh) ? "Refresh all to compare one run. No messages are sent." :
       "Preview before sharing. No messages are sent.";
-    $("#copy-label").textContent=asLinks ? "Copy links" : "Copy update";
+    $("#copy-label").textContent=links ? "Copy links" : changes ? "Copy changes" : "Copy update";
     $("#copy-notice").textContent="";
   }
-  $("#format-text").addEventListener("click",()=>formatUpdate(false));
-  $("#format-links").addEventListener("click",()=>formatUpdate(true));
+  for (const key of ["text","changes","links"])
+    $("#format-"+key).addEventListener("click",()=>formatUpdate(key));
+  $("#include-unchanged").addEventListener("change",()=>formatUpdate("changes"));
+  $("#handoff").addEventListener("close",()=>{ $("#handoff textarea").value=""; });
   let conversationRead = null;
   function cancelConversation() {
     conversationRead?.abort();
@@ -2382,7 +2448,8 @@ if (typeof module !== "undefined") module.exports = Triage;
     if (sample) title.append(el("span","sample","Example"));
     const preview=button("Team update","btn",()=>{
       const dialog=$("#handoff");
-      formatUpdate(false);
+      $("#include-unchanged").checked=false;
+      formatUpdate("text");
       dialog.showModal();
       dialog.scrollTop=0;
     },"copy");
@@ -2502,7 +2569,7 @@ if (typeof module !== "undefined") module.exports = Triage;
         announce("Cancelled.");
       } else {
         const row=rows[0], prior=entryFor(row.target);
-        if (prior) batch[batch.indexOf(prior)]=row;
+        if (prior) batch[batch.indexOf(prior)]={...row,singleRefresh:true};
         if (row.item) {
           fill(displayInput(row.item));
           present(row.item);
@@ -2551,6 +2618,7 @@ if (typeof module !== "undefined") module.exports = Triage;
       await navigator.clipboard.writeText(value);
       if (value===area.value) $("#copy-notice").textContent="Copied";
     } catch {
+      if (value!==area.value) return;
       area.focus();
       area.select();
       $("#copy-notice").textContent="Use your device’s copy command.";
