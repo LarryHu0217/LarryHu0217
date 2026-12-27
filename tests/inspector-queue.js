@@ -78,7 +78,29 @@ async page => {
     const ranking = () => page.locator(".queue-id,.queue-state").allTextContents();
     expect(await order.count() === 0 && await badge.count() === 0,"No demo dependency check");
     await page.setViewportSize({width:320,height:900});
+    const feedback = page.locator(".queue-feedback");
+    expect(!await feedback.count(),"No demo feedback");
     head = "a".repeat(40);
+    await inspect([pr+"7",issue].join("\n"));
+    expect(!await feedback.count(),"Single PR and issue");
+    await inspect(pair);
+    const priorCalls=requests.length, originalOrder=await ranking();
+    await feedback.locator("summary").press("Enter");
+    const share=feedback.getByRole("link");
+    expect(await share.getAttribute("href")==="https://github.com/LarryHu0217/oss-triage/issues/1","Plain feedback destination");
+    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,
+      value:{writeText:async text=>{window.template=text;}}}));
+    await button("Copy feedback template").click();
+    expect(await page.evaluate(()=>window.template)===
+      "Public PR links (optional): ___\nI planned to review ___ first.\nBy default, the queue ranked ___ first.\nI opened ___ first because ___.","Only blank fields");
+    expect(await feedback.evaluate(e=>e.scrollWidth<=e.clientWidth && document.documentElement.scrollWidth<=innerWidth),"Feedback overflow");
+    expect(JSON.stringify(originalOrder)===JSON.stringify(await ranking()) && requests.length===priorCalls,"Feedback altered queue or made a request");
+    await page.evaluate(()=>{delete navigator.clipboard;});
+    mode="partial";
+    await scan();
+    expect(!await feedback.count(),"Partial pair");
+    mode="";
+    requests.length=0;
     for (const input of [pair, pair.split("\n").reverse().join("\n")]) {
       await inspect(input);
       const before = await ranking();
