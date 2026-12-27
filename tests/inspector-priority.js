@@ -71,6 +71,13 @@ async page => {
     const before=await share(), total=reads;
     await pick();
     await verify([3753,3770]);
+    const prompt=page.locator(".queue-feedback");
+    await prompt.locator("summary").press("Enter");
+    const description=await prompt.locator("p").first().innerText();
+    check(description.includes("By default, the queue ranked ___ first.") &&
+      description.includes("I opened ___ first because ___.") &&
+      !/3753|3770|stoa/.test(description),"Manual pick confused with default ranking");
+    await prompt.locator("summary").press("Enter");
     check(await page.locator(".queue-dependency").isVisible(),"Lost dependency warning");
     check(await page.getByText("Highest blocker",{exact:true}).isVisible(),"Missing blocker");
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"320px overflow");
