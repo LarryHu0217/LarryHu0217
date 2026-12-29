@@ -76,7 +76,21 @@ async page => {
       await area.waitFor({state:"hidden"});
     }
     expect(calls.length === before,"Copy made a request");
-    return "PASS blank template, confirmation, manual copy, keyboard, 320px, issue and demo exclusions";
+    const input = page.locator("#target");
+    await input.fill(repo+"pull/x");
+    await input.press("Enter");
+    await page.locator("#error").waitFor();
+    expect(await input.getAttribute("aria-invalid") === "true" &&
+      await input.evaluate(el => el === document.activeElement),"Focus invalid input");
+    expect(!await control.count() && !await button("Copy summary").count(),"Stale PR actions");
+    await input.fill(repo+"pull/7");
+    expect(!await page.locator("#report").innerText() && !await notice.textContent() &&
+      !(await page.locator("#cli-example").textContent()).includes("widgets#7"),"Stale PR while correcting");
+    expect(calls.length === before,"Invalid input made a request");
+    await input.press("Enter");
+    await control.waitFor();
+    expect(!await input.getAttribute("aria-invalid") && calls.length > before,"Retry failed");
+    return "PASS invalid submission and retry, blank template, confirmation, manual copy, keyboard, 320px, issue and demo exclusions";
   } finally {
     await page.unroute("**/*",mock);
   }
