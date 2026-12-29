@@ -22,6 +22,8 @@ async page => {
       ["commits/"+sha+"/check-runs"]: {total_count:0,check_runs:[]},
       ["commits/"+sha+"/status"]: {sha,total_count:0,statuses:[]}
     };
+    data["pulls/9"] = {...data["pulls/7"],number:9,title:"Newer change"};
+    data["pulls/9/reviews"] = [];
     if (!(path in data)) return route.abort();
     return route.fulfill({headers:{"access-control-allow-origin":"*"},json:data[path]});
   };
@@ -76,7 +78,51 @@ async page => {
       await area.waitFor({state:"hidden"});
     }
     expect(calls.length === before,"Copy made a request");
-    return "PASS blank template, confirmation, manual copy, keyboard, 320px, issue and demo exclusions";
+    const input = page.locator("#target");
+    await input.fill(repo+"pull/x");
+    await input.press("Enter");
+    await page.locator("#error").waitFor();
+    expect(await input.getAttribute("aria-invalid") === "true" &&
+      await input.evaluate(el => el === document.activeElement),"Focus invalid input");
+    expect(!await control.count() && !await button("Copy summary").count(),"Stale PR actions");
+    await input.fill(repo+"pull/7");
+    expect(!await page.locator("#report").innerText() && !await notice.textContent() &&
+      !(await page.locator("#cli-example").textContent()).includes("widgets#7"),"Stale PR while correcting");
+    expect(calls.length === before,"Invalid input made a request");
+    await input.press("Enter");
+    await control.waitFor();
+    expect(!await input.getAttribute("aria-invalid") && calls.length > before,"Retry failed");
+    // Deliver a completed scan after cancellation, regardless of network abort behavior.
+    for (const next of ["pull/x","pull/9"]) {
+      await page.evaluate(() => {
+        const scan = Triage.scan;
+        Triage.scan = async (...args) => {
+          Triage.scan = scan;
+          const rows = await scan(...args);
+          await new Promise(resolve => { window.releasePR = resolve; });
+          return rows;
+        };
+      });
+      await input.fill(repo+"pull/7");
+      await input.press("Enter");
+      await page.waitForFunction(() => !!window.releasePR);
+      expect((await notice.textContent()).includes("#7"),"Expected pending PR");
+      await input.fill(repo+next);
+      await input.press("Enter");
+      const invalid = next === "pull/x";
+      const expected = invalid ? page.locator("#error") : page.getByText("Newer change",{exact:true});
+      await expected.waitFor();
+      await page.evaluate(() => { window.releasePR(); delete window.releasePR; });
+      expect(await expected.isVisible() && await button("Inspect").isEnabled(),"Late PR replaced newer state");
+      if (invalid) {
+        expect(!await notice.textContent(),"Cancelled PR still announced as checking");
+        expect(!await page.locator("#report").innerText(),"Late PR replaced the input error");
+      } else {
+        expect((await notice.textContent()).includes("Newer change") &&
+          (await page.locator("#cli-example").textContent()).includes("widgets#9"),"Wrong PR after retry");
+      }
+    }
+    return "PASS cancelled PR, invalid submission and retry, blank template, confirmation, manual copy, keyboard, 320px, issue and demo exclusions";
   } finally {
     await page.unroute("**/*",mock);
   }
