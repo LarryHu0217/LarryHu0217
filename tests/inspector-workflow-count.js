@@ -6,7 +6,7 @@ async page => {
   const sha="a".repeat(40);
   const pr="https://github.com/example/widgets/pull/7";
   const expect=(value,message)=>{ if (!value) throw Error(message); };
-  let size, calls;
+  let size, calls, green;
   const mock=async route=>{
     const url=route.request().url().split("?")[0];
     if (url===origin) return route.fulfill({path:"docs/oss-triage/index.html",contentType:"text/html"});
@@ -16,11 +16,12 @@ async page => {
       "pulls/7":{number:7,title:"Example",state:"open",mergeable:true,mergeable_state:"clean",
         head:{ref:"feature",sha,repo:{id:1}},base:{ref:"main",repo:{id:2}}},
       "pulls/7/reviews":[],
-      ["commits/"+sha+"/check-runs"]:{total_count:0,check_runs:[]},
+      ["commits/"+sha+"/check-runs"]:{total_count:green?1:0,check_runs:green?
+        [{id:9,name:"lint",head_sha:sha,status:"completed",conclusion:"success"}]:[]},
       ["commits/"+sha+"/status"]:{total_count:0,sha,statuses:[]},
       "actions/runs":{total_count:size,workflow_runs:Array.from({length:Math.min(size,3)},(_,i)=>({
         id:i+10,workflow_id:i+1,run_number:1,run_attempt:2,head_branch:"feature",head_sha:sha,
-        head_repository:{id:1},repository:{id:2},event:"pull_request",pull_requests:[],
+        head_repository:{id:1},repository:{id:2},event:"pull_request",pull_requests:green?[{number:7}]:[],
         status:"completed",conclusion:"action_required"
       }))},
       "issues/8":{number:8,title:"Issue",state:"open",assignees:[]},
@@ -43,11 +44,12 @@ async page => {
       await page.goto(origin);
       await page.locator('[data-sample="pull"]').click();
       expect(await count.count()===0,"Example must omit count");
-      for (size of [3,1,0,4]) {
+      for ([size,green] of [[3,false],[1,false],[0,false],[4,false],[3,true],[4,true]]) {
         await inspect(pr);
         expect(calls===6,"Unexpected request count");
         if (size===0 || size===4) {
           expect(await count.count()===0 && await link.count()===0,"Empty or incomplete list");
+          if (green) expect((await page.locator("#report aside").innerText()).includes("Verify the missing data"),"Incomplete despite passing job");
           continue;
         }
         expect(await count.innerText()===(size===1?"1 workflow":"3 workflows"),"Workflow count");
@@ -62,7 +64,7 @@ async page => {
       await inspect("example/widgets#8");
       expect(await count.count()===0 && await link.count()===0,"Issue must omit count");
     }
-    return "PASS workflow count, links, keyboard, incomplete results, issues and examples at 1280, 375 and 320 pixels";
+    return "PASS mixed and empty checks, workflow count, links, keyboard, incomplete results, issues and examples at 1280, 375 and 320 pixels";
   } finally {
     await page.unroute("**/*",mock);
   }

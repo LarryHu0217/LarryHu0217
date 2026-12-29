@@ -30,6 +30,7 @@ async page => {
       else if (path.endsWith("/check-runs")) data = {total_count:1,check_runs:[
         {id:101,name:"collector",head_sha:path.split("/")[1],status:"completed",conclusion:"success"}
       ]};
+      else if (path === "actions/runs") data = {total_count:0,workflow_runs:[]};
       else if (path.endsWith("/status")) data = {sha:path.split("/")[1],total_count:0,statuses:[]};
     }
     if (data) return route.fulfill({json:data,headers:{"access-control-allow-origin":"*"}});
@@ -50,7 +51,7 @@ async page => {
       await page.locator("#target").fill(nums.map(n=>repo+n).join("\n"));
       await button("Inspect").click();
       await button("Refresh all").waitFor();
-      expect(calls.length === 5*nums.length,"Dependency hint made extra API reads");
+      expect(calls.length === 6*nums.length - (mode === "missing" ? 1 : 0),"Dependency hint made extra API reads");
       const ids = await page.locator(".queue-id").allTextContents();
       expect(ids.join("|") === nums.map(n=>"manuj-hash/VIYAN- #"+n).join("|"),"Queue order changed");
       expect(await baseLink.count() === (variant === "stack" ? 1 : 0),"Incorrect hint for " + variant);
