@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-47F4oTrZ5YRwtWuUYFH3EepY4CAZheRVoa27PQXqwHI='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xSeWk0nCr/33aPkwAMrMNuHwHAvexSlY/klOB3OwA58='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -848,7 +848,7 @@ const Triage = (() => {
 
   function reviews(rows, pr, author) {
     // A later comment does not supersede a formal decision by the same reviewer.
-    const byReviewer = new Map();
+    const byReviewer = new Map(), reviewIds = new Set();
     // Keep the current comment even if a formal decision wins the reviewer row.
     // This evidence must not affect ranking, review counts or the handoff.
     let commentUrl = null, authorReplied = false;
@@ -865,6 +865,7 @@ const Triage = (() => {
         authorReplied = true;
         continue;
       }
+      if (validId(row.id)) reviewIds.add(row.id);
       // A different SHA alone cannot tell us who pushed or whether a thread was resolved.
       if (idsKnown && !sameLogin && user.type === "User" && user.login &&
           row.state === "COMMENTED" && validId(row.id) && typeof row.commit_id === "string" &&
@@ -885,7 +886,7 @@ const Triage = (() => {
     const people = [...byReviewer.values()].sort((a, b) =>
       Number(b.state === "Changes requested") - Number(a.state === "Changes requested"));
     const earlierReview = people.length === 1 && earlierComments.has(people[0].url) ? people[0] : null;
-    return {people, authorReplied, earlierReview,
+    return {people, reviewIds:[...reviewIds].sort(), authorReplied, earlierReview,
       extraComment:people.some(p => p.url === commentUrl) ? null : commentUrl};
   }
 
@@ -971,7 +972,7 @@ const Triage = (() => {
         .map(row => run(row, pr)));
     const statuses = await part("Commit statuses", async () => (await list(commit + "/status", signal, "statuses", pr.sha))
         .map(row => ({ name: text(row.context), state: checkState(row.state), url: pr.url + "/checks" })));
-    const {people = [], extraComment = null, authorReplied = false, earlierReview = null} =
+    const {people = [], reviewIds = [], extraComment = null, authorReplied = false, earlierReview = null} =
       await part("Reviews", async () => reviews(await list(pulls + "/reviews", signal), pr, first.user));
     const checks = [...runs, ...statuses];
     const visible = checks.length > 0;
@@ -1002,7 +1003,7 @@ const Triage = (() => {
       workflowHold: latest.state === "open" ? heldWorkflow(workflows, pr, first, visible) : null,
       checks: checks.sort((a,b) => rank(a) - rank(b)),
       requestsKnown: Array.isArray(latest.requested_reviewers) && Array.isArray(latest.requested_teams),
-      people, extraComment, authorReplied, earlierReview, requested: [...(latest.requested_reviewers || []).map(p => "@" + text(p.login)),
+      people, reviewIds, extraComment, authorReplied, earlierReview, requested: [...(latest.requested_reviewers || []).map(p => "@" + text(p.login)),
         ...(latest.requested_teams || []).map(t => text(t.slug))]};
   }
 
@@ -1028,6 +1029,7 @@ const Triage = (() => {
     return {
       time:item.time, head:item.sha, status:item.status,
       jobs:signals(item.checks), people:signals(item.people),
+      reviewIds:JSON.stringify(item.reviewIds || []),
       reviewers:JSON.stringify([...item.requested].sort()),
       checks:counts(item.checks), reviews:counts(item.people),
       requested:item.requested.length, hold:!!item.workflowHold,
@@ -1058,6 +1060,11 @@ const Triage = (() => {
       add("Checks changed", "Different check results with the same totals. Open Checks to compare jobs.");
     if (before.reviews === now.reviews && before.people !== now.people)
       add("Review activity", "Reviewers or review details changed. Open Reviews to check the latest feedback.");
+    // Old saved rows acquire a baseline on the next full check.
+    if (before.target === now.target && before.reviewIds && now.reviewIds &&
+        before.reviewIds !== now.reviewIds &&
+        before.people === now.people && before.reviews === now.reviews)
+      add("Review activity", "Review activity changed with the same totals. Open Reviews to check the latest feedback.");
     if (before.requested === now.requested && before.reviewers !== now.reviewers)
       add("Review activity", "The requested reviewers changed.");
     if (now.gate !== "closed" && before.gate !== "closed") {
@@ -1070,7 +1077,11 @@ const Triage = (() => {
   async function savedSnapshot(item) {
     ensure(validTarget(item) && !item.gaps.length && item.requestsKnown);
     const {time, ...row} = snapshot(item);
-    for (const key of ["jobs","people","reviewers"]) {
+    // Bind optional review evidence to this PR without storing another URL.
+    if (item.reviewIds?.length) row.target = item.url.toLowerCase();
+    else delete row.reviewIds;
+    for (const key of ["jobs","people","reviewers","reviewIds","target"]) {
+      if (row[key] === undefined) continue;
       const bytes = new TextEncoder().encode(row[key]);
       const hash = await crypto.subtle.digest("SHA-256",bytes);
       row[key] = Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
@@ -2141,10 +2152,30 @@ if (typeof module !== "undefined") module.exports = Triage;
   const watchKey = "oss-triage.watch.v1";
   const watchDate = at => new Date(at).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
   let saved = [], watchError = "";
+  // Older tabs strictly require the original 13 fields. Keep the optional
+  // digests separate and discard stale evidence after a legacy refresh.
+  const reviewKey = watchKey + ".reviews";
+  function loadReviewEvidence() {
+    try {
+      const raw = localStorage.getItem(reviewKey);
+      if (!raw || raw.length > 2048) return;
+      const entries = JSON.parse(raw);
+      if (!Array.isArray(entries) || entries.length > 5) return;
+      entries.forEach((entry,i) => {
+        const row = saved[i];
+        if (row && entry?.at === row.at && [entry.target,entry.reviewIds].every(
+            v => typeof v === "string" && /^[a-f0-9]{64}$/.test(v))) {
+          row.target = entry.target;
+          row.reviewIds = entry.reviewIds;
+        }
+      });
+    } catch { /* The original comparison still works without this cache. */ }
+  }
   function loadWatch() {
     try {
       const raw = localStorage.getItem(watchKey);
       saved = raw === null ? [] : Triage.decodeWatch(raw);
+      if (saved.length) loadReviewEvidence();
       watchError = "";
     } catch {
       saved = [];
@@ -2153,8 +2184,14 @@ if (typeof module !== "undefined") module.exports = Triage;
   }
   function writeWatch(next) {
     try {
-      if (next.length) localStorage.setItem(watchKey,JSON.stringify(next));
+      if (next.length) localStorage.setItem(watchKey,JSON.stringify(next,
+        (key,value) => key === "target" || key === "reviewIds" ? undefined : value));
       else localStorage.removeItem(watchKey);
+      try {
+        if (next.some(row => row.target)) localStorage.setItem(reviewKey, JSON.stringify(next.map(
+          ({at,target,reviewIds}) => target ? {at,target,reviewIds} : null)));
+        else localStorage.removeItem(reviewKey);
+      } catch { /* Optional cache failure must not disable the watchlist. */ }
       saved = next;
       watchError = "";
       return true;

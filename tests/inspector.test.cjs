@@ -391,3 +391,23 @@ test("daily summary reports same-count replacements without raw names or stale d
   b.comparison=compare(b);
   assert.doesNotMatch(T.dailySummary([{item:b}]).text,/Checks changed|Review activity/);
 });
+
+test("same reviewer posts again on the same commit, even after reload", async () => {
+  const fields={requested_reviewers:[],requested_teams:[]};
+  const comment=id=>({id,user:{id:2,login:"reader"},state:"COMMENTED",commit_id:sha});
+  const first=await inspect("clean",fields,"success",[comment(12)]);
+  const next=await inspect("clean",fields,"success",[comment(12),comment(13)]);
+  const compare=T.historyForTab();
+  assert.equal(compare(first),null);
+  assert.deepEqual(compare(next).labels,["Review activity"]);
+  assert.deepEqual(compare(next).lines,[]);
+  first.checkedAt=next.checkedAt=Date.now();
+  const saved=await T.savedSnapshot(first), current=await T.savedSnapshot(next);
+  const raw=JSON.stringify([saved]);
+  assert.doesNotMatch(raw,/reader|pullrequestreview/);
+  assert.deepEqual(T.changes(saved,current).labels,["Review activity"]);
+  assert.deepEqual(T.changes(current,current).lines,[]);
+  delete saved.reviewIds; delete saved.target;
+  assert.deepEqual(T.changes(T.decodeWatch(JSON.stringify([saved]))[0],current).lines,[]);
+  assert.throws(()=>T.decodeWatch(JSON.stringify([{...saved,reviewIds:"broken"}])));
+});
