@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xSeWk0nCr/33aPkwAMrMNuHwHAvexSlY/klOB3OwA58='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-duoLA46tAaFVwj/jEZ0xMXbpk8XjD6bld21Mb1KrHw0='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -478,6 +478,9 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
 .decision.ci-help { padding-top:6px }
 .ci-help summary { min-height:44px; padding:11px 0; font-weight:600; color:var(--green) }
 .ci-help .btn { min-height:44px; padding:10px 12px; text-align:center; text-wrap:balance; max-width:100% }
+.ci-target { display:grid; gap:8px; margin:12px 0 }
+.ci-target select,.ci-target input { width:100%; min-width:0; padding:8px; font:inherit }
+.ci-evidence a { display:block; margin-top:6px }
 .queue-feedback { margin:0; padding:16px clamp(15px,3vw,26px); line-height:1.5 }
 .queue-feedback summary { cursor:pointer; color:var(--green); font-weight:600 }
 .decision h4 { margin:0 0 5px; color:var(--ink); font-size:15px }
@@ -1024,6 +1027,73 @@ const Triage = (() => {
         ...(latest.requested_teams || []).map(t => text(t.slug))]};
   }
 
+  function jobTarget(repo, url) {
+    const prefix = "https://github.com/" + repo + "/actions/runs/";
+    if (typeof url !== "string" || !url.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+    const match = /^([1-9]\d*)\/job\/([1-9]\d*)$/.exec(url.slice(prefix.length));
+    if (!match || !match.slice(1).every(id => validId(Number(id)))) return null;
+    return {run: Number(match[1]), job: Number(match[2])};
+  }
+
+  async function verifyJob(pr, jobUrl, runInput, attemptInput, signal) {
+    const unknown = reason => ({status:"Unknown", action:"Retrieve", reason});
+    const target = jobTarget(pr.repo, jobUrl);
+    const runId = Number(runInput), requested = attemptInput === "" ? null : Number(attemptInput);
+    if (!target || !pr.checks.some(row => row.url === jobUrl) || !pr.headBranch || !pr.baseBranch)
+      return unknown("The OSS report has no exact GitHub Actions job to verify.");
+    if (!/^[1-9]\d*$/.test(runInput) || !validId(runId) ||
+        (requested !== null && (!/^[1-9]\d*$/.test(attemptInput) || !validId(requested))))
+      return unknown("Enter a valid run ID and, if specified, a valid attempt number.");
+    if (runId !== target.run)
+      return unknown("The run ID does not match the selected job’s link in this OSS report.");
+
+    const actions = pr.repo + "/actions";
+    const runPath = actions + "/runs/" + runId;
+    const read = async path => (await github(path, signal)).body;
+    const matchesRun = row => row?.id === runId && row.head_sha === pr.sha &&
+      row.event === "pull_request" && row.repository?.id === pr.baseBranch.repoId &&
+      row.head_repository?.id === pr.headBranch.repoId && row.head_branch === pr.headBranch.ref;
+    try {
+      const run = await read(runPath);
+      if (!matchesRun(run)) return unknown("GitHub’s run does not match this PR’s commit, fork, branch and event.");
+      const attempt = requested ?? run.run_attempt;
+      if (!validId(attempt))
+        return unknown("GitHub did not supply an exact attempt for this run.");
+      if (attempt !== run.run_attempt)
+        return unknown("The requested attempt is missing or is not the current attempt for this run.");
+
+      const [observation, job] = await Promise.all([
+        read(runPath + "/attempts/" + attempt),
+        read(actions + "/jobs/" + target.job)
+      ]);
+      const runUrl = "https://github.com/" + pr.repo + "/actions/runs/" + runId;
+      const exactJobUrl = runUrl + "/job/" + target.job;
+      if (!matchesRun(observation) || observation.run_attempt !== attempt ||
+          job?.id !== target.job || job.run_id !== runId || job.run_attempt !== attempt ||
+          job.head_sha !== pr.sha || job.html_url?.toLowerCase() !== exactJobUrl.toLowerCase())
+        return unknown("The exact attempt and job could not both be matched to this PR commit.");
+      if (job.status !== "completed" || !["success","failure"].includes(job.conclusion))
+        return unknown("The matched job did not report a completed success or failure.");
+
+      const latest = await read(pr.repo + "/pulls/" + pr.number);
+      if (latest?.number !== pr.number || latest.head?.sha !== pr.sha ||
+          latest.head.repo?.id !== pr.headBranch.repoId || latest.head.ref !== pr.headBranch.ref ||
+          latest.base?.repo?.id !== pr.baseBranch.repoId || latest.base.ref !== pr.baseBranch.ref ||
+          latest.base.repo.private !== false)
+        return unknown("The public PR or its head changed. Refresh the OSS report before using this evidence.");
+      const current = await read(runPath);
+      if (!matchesRun(current) || current.run_attempt !== attempt)
+        return unknown("The run changed during verification. Retrieve the result for its current attempt.");
+      const passed = job.conclusion === "success";
+      return {status:passed ? "Passed" : "Failed", action:passed ? "Leave" : "Inspect",
+        reason:passed ? "Leave this completed check alone and use the OSS report for other PR requirements."
+          : "Open the exact job and inspect its failure before deciding what to change.",
+        runId, attempt, jobId:target.job, attemptUrl:runUrl + "/attempts/" + attempt, jobUrl:exactJobUrl};
+    } catch (err) {
+      return unknown(signal.aborted ? "GitHub did not return the required evidence in time." : message(err));
+    }
+  }
+
   function branchIdentity(branch) {
     return validId(branch?.repo?.id) && typeof branch.ref === "string" && branch.ref
       ? {repoId:branch.repo.id, ref:branch.ref} : null;
@@ -1460,7 +1530,7 @@ const Triage = (() => {
     return hints.length === 1 ? hints[0] : null;
   }
 
-  return { savedSnapshot, decodeWatch, changes, validTarget, threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, dailySummary, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
+  return { jobTarget, verifyJob, savedSnapshot, decodeWatch, changes, validTarget, threadSnapshot, reviewAge, reviewTurn, reviewEvidence, dependencyEvidence, checkPair, parse, read, summary, failed, leadProblem, currentComment, message, Problem, parseMany, scan, priority, ordered, dailySummary, handoff, links, cliCommand, historyForTab, unverified, mergeWarning, verifyCommand };
 })();
 if (typeof module !== "undefined") module.exports = Triage;
 
@@ -2096,18 +2166,80 @@ if (typeof module !== "undefined") module.exports = Triage;
       aside.append(extra);
     }
     if (isLive && item.kind === "pull") {
-      const help = el("details", "decision ci-help");
-      const example = external("Try a fictional CI example in Agent Evidence Lab",
-        "https://larryhu0217.github.io/agent-evidence-lab-public/#review", "btn");
-      example.setAttribute("aria-label", "Try a fictional CI example in Agent Evidence Lab (opens in a new tab)");
-      help.append(el("summary", "", "Which CI run counts?"),
-        el("p", "", "If the evidence still leaves your next step unclear, check the commit, what triggered the run, and the attempt. A missing result stays unknown."),
-        example,
-        el("p", "fine", "It opens in a new tab. Return here to check the actual run for your PR."));
-      aside.append(help);
+      aside.append(labEvidenceCard(item));
     }
     aside.append(decisionPrompt(item));
     return aside;
+  }
+
+  function labEvidenceCard(item) {
+    const card = el("details", "decision ci-help");
+    card.append(el("summary", "", "Verify exact CI evidence with Lab"),
+      el("p", "", "Use this if a check’s run or attempt affects your next step. The result covers one job."));
+    const jobs = item.checks.filter(row => Triage.jobTarget(item.repo, row.url));
+    if (!jobs.length) {
+      card.append(el("p", "", "Unknown · Retrieve. This OSS report has no exact job link."),
+        external("Open Checks on the original PR", item.url + "/checks"));
+      return card;
+    }
+
+    const fields = el("div", "ci-target"), job = el("select"), run = el("input"), attempt = el("input");
+    run.inputMode = attempt.inputMode = "numeric";
+    for (const row of jobs) {
+      const option = el("option", "", row.name + " · job " + Triage.jobTarget(item.repo, row.url).job);
+      option.value = row.url;
+      job.append(option);
+    }
+    function label(text, field) {
+      const node = el("label", "", text);
+      node.append(field);
+      return node;
+    }
+    fields.append(label("GitHub Actions job",job), label("Run ID",run),
+      label("Attempt (leave blank to check GitHub’s current attempt)",attempt));
+
+    const result = el("div", "ci-evidence"), status = el("p");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-atomic", "true");
+    let pending;
+    function resetResult() {
+      pending?.abort();
+      pending = null;
+      verify.disabled = false;
+      status.textContent = "";
+      result.replaceChildren(status);
+    }
+    function selectedJob() {
+      run.value = Triage.jobTarget(item.repo, job.value).run;
+      attempt.value = "";
+      resetResult();
+    }
+    const verify = button("Check live evidence","btn",async () => {
+      resetResult();
+      const controller = new AbortController();
+      pending = controller;
+      verify.disabled = true;
+      status.textContent = "Checking GitHub for the exact job and attempt…";
+      const timer = setTimeout(() => controller.abort(), 15000);
+      const evidence = await Triage.verifyJob(item, job.value, run.value.trim(), attempt.value.trim(), controller.signal);
+      clearTimeout(timer);
+      if (pending !== controller || !card.isConnected) return;
+      pending = null;
+      verify.disabled = false;
+      status.textContent = evidence.status + " · " + evidence.action + ". " + evidence.reason;
+      if (evidence.attemptUrl) {
+        result.append(el("p", "", "Run " + evidence.runId + " · Attempt " + evidence.attempt + " · Job " + evidence.jobId),
+          external("Open exact attempt", evidence.attemptUrl), external("Open exact job", evidence.jobUrl));
+      } else {
+        result.append(external("Open Checks and retrieve the matching result", item.url + "/checks"));
+      }
+    });
+    job.addEventListener("change", selectedJob);
+    run.addEventListener("input", resetResult);
+    attempt.addEventListener("input", resetResult);
+    selectedJob();
+    card.append(fields, verify, result);
+    return card;
   }
 
   function mergeNotice(item) {
