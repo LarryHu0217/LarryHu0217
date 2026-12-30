@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xSeWk0nCr/33aPkwAMrMNuHwHAvexSlY/klOB3OwA58='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-grz7nzKaOP9PAiXbP+BnVY2MAwSaoVpfnxwGWPH7C7s='; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>oss-triage · Triage GitHub PRs and issues</title>
 <meta name="description" content="Check up to five public GitHub pull requests and issues across repositories. Find conflicts and failed jobs, then copy a short update without signing in.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='8' fill='%23056852'/%3E%3Cpath d='M10 9v14m0-4c0-8 11-1 11-10' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='21' cy='9' r='3' fill='%23bcec8d'/%3E%3C/svg%3E">
@@ -1958,6 +1958,19 @@ if (typeof module !== "undefined") module.exports = Triage;
       const files = external("Open Files changed", item.url + "/files", "plain files-link");
       files.append(icon("external"));
       aside.append(files);
+      // Share only public identifiers. The Lab independently fetches the evidence.
+      if (Triage.validTarget(item) && !item.gaps.length) {
+        const run = item.workflowHold?.url.match(/\/actions\/runs\/(\d+)\/attempts\/(\d+)$/);
+        const ref = [item.repo,item.number,item.sha,...(run ? run.slice(1) : [])].join("/");
+        const root = location.hostname === "127.0.0.1" ? location.origin :
+          "https://larryhu0217.github.io";
+        const verify = external("Verify CI evidence",
+          root + "/agent-evidence-lab-public/verify.html#v1/" + ref, "btn");
+        const panel = el("div","decision");
+        panel.append(verify, el("p","fine", "Agent Evidence Lab checks the public PR head" +
+          (run ? " and the linked workflow attempt" : "") + " in a new tab. No sign-in."));
+        aside.append(panel);
+      }
     }
     if (item.status === "Closed" || item.status === "Merged") {
       step("Review the outcome", "This " + (item.kind === "pull" ? "pull request" : "issue") +
