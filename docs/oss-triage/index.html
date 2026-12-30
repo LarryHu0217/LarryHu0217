@@ -196,6 +196,9 @@ aside { background:#fafcfb; padding:20px 24px; border-left:1px solid var(--line)
 @keyframes turn { to { transform:rotate(360deg) } }
 @media (prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }
 .field-notes { margin-top:24px; border-block:1px solid var(--line); font-size:14px; line-height:1.55 }
+.field-notes h2 { margin:18px 0 4px; font-size:20px; line-height:1.3 }
+.field-notes h3 { margin:12px 0 4px; font-size:15px }
+.field-notes > p { margin-bottom:0 }
 .field-notes summary { padding:16px 0; font-weight:620; color:var(--green) }
 .field-notes p { margin:0 0 16px; color:var(--muted) }
 .field-notes dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap:20px 32px; margin:0 0 20px }
@@ -617,29 +620,43 @@ dialog textarea { padding:12px; background:#f7faf8; border:1px solid var(--line)
   <section id="report" aria-label="Inspection result" aria-busy="false" tabindex="-1">
     <noscript>Turn on JavaScript to inspect a public GitHub link or try the offline examples.</noscript>
   </section>
-  <details class="field-notes">
-    <summary>How four contributors used the inspector on real PRs</summary>
-    <p>These are individual contributors’ reports. The project links open their original feedback.</p>
-    <dl>
-      <div>
-        <dt><a href="https://github.com/LarryHu0217/oss-triage/issues/77#issuecomment-8006066475" target="_blank" rel="noopener noreferrer">Astro Docs</a> · Which green PR goes first?</dt>
-        <dd>The queue caught a missed review suggestion. After the fix, both PRs passed. A translated link still had to wait for the middleware change. That led to the new Check merge order button.</dd>
-      </div>
-      <div>
-        <dt><a href="https://github.com/LarryHu0217/oss-triage/issues/63#issuecomment-7880995580" target="_blank" rel="noopener noreferrer">CommBank-Server</a> · Is the description complete?</dt>
-        <dd>CI passed, but the contributor found changes missing from the description by reading the diff. Their feedback led to the Open Files changed shortcut.</dd>
-      </div>
-      <div>
-        <dt><a href="https://github.com/LarryHu0217/oss-triage/pull/70#issuecomment-7892495574" target="_blank" rel="noopener noreferrer">oem</a> · Should I change the patch?</dt>
-        <dd>On a local replay, the contributor saw three workflows waiting for maintainer action and left the patch alone.</dd>
-      </div>
-      <div>
-        <dt><a href="https://github.com/LarryHu0217/oss-triage/issues/77#issuecomment-7998320880" target="_blank" rel="noopener noreferrer">Stoa</a> · Should failures always come first?</dt>
-        <dd>The queue flagged four failures. The contributor chose a quick rebase first, then investigated the failing CI job.</dd>
-      </div>
-    </dl>
-    <p>Which PR did you open first, and why? <a href="https://github.com/LarryHu0217/oss-triage/issues/77" target="_blank" rel="noopener noreferrer">Share your comparison on GitHub</a>.</p>
-  </details>
+  <section class="field-notes" aria-labelledby="case-heading">
+    <h2 id="case-heading">From a PR decision to the evidence behind it</h2>
+    <p>Use oss-triage to choose what to check next. Which CI run supports that choice?
+      <a href="https://larryhu0217.github.io/agent-evidence-lab-public/" target="_blank" rel="noopener noreferrer">Try a fictional CI review in Agent Evidence Lab</a>
+      to check the commit, trigger and run attempt.</p>
+    <details>
+      <summary>Explore four PR decisions, a Lab review and three public examples</summary>
+      <h3>Four contributors’ decisions</h3>
+      <p>Each project links to the contributor’s own report.</p>
+      <dl>
+        <div>
+          <dt><a href="https://github.com/LarryHu0217/oss-triage/issues/77#issuecomment-8006066475" target="_blank" rel="noopener noreferrer">Astro Docs</a> · Which green PR goes first?</dt>
+          <dd>The queue surfaced a new review suggestion on #15338. wigsdev chose it first because #15285 needed a link change from #15338.</dd>
+        </div>
+        <div>
+          <dt><a href="https://github.com/LarryHu0217/oss-triage/issues/63#issuecomment-7880995580" target="_blank" rel="noopener noreferrer">CommBank-Server</a> · Is the description complete?</dt>
+          <dd>After CI passed, Arghyadevs found changes in the diff that the description missed and decided to update it before requesting review.</dd>
+        </div>
+        <div>
+          <dt><a href="https://github.com/LarryHu0217/oss-triage/pull/70#issuecomment-7892495574" target="_blank" rel="noopener noreferrer">oem</a> · Should I change the patch?</dt>
+          <dd>In a local replay of public GitHub responses for #217, manch1915 saw three workflows needing maintainer action and left the patch alone.</dd>
+        </div>
+        <div>
+          <dt><a href="https://github.com/LarryHu0217/oss-triage/issues/77#issuecomment-7998320880" target="_blank" rel="noopener noreferrer">Stoa</a> · Should failures always come first?</dt>
+          <dd>The queue ranked #3770 first for four failing checks. techkayacodes chose a quick rebase on #3753 first, then investigated #3770.</dd>
+        </div>
+      </dl>
+      <p>Which PR did you open first, and why? <a href="https://github.com/LarryHu0217/oss-triage/issues/77" target="_blank" rel="noopener noreferrer">Share your comparison on GitHub</a>.</p>
+      <h3>Cross-project feedback on the Lab</h3>
+      <p>The same Astro Docs contributor, wigsdev, <a href="https://github.com/LarryHu0217/agent-evidence-lab-public/pull/7#issuecomment-8228158300" target="_blank" rel="noopener noreferrer">previewed Lab PR #7 locally in Chrome</a>
+        at <code>f20c642</code>. Using Tab and Shift+Tab, they found the selection underline clear and the focus outline easier to see on light surfaces than dark ones.
+        They suggested stronger contrast on dark backgrounds and more space around buttons. Neither issue blocked their review.</p>
+      <h3>Public PRs for practice</h3>
+      <p><a href="https://github.com/LarryHu0217/oss-triage/blob/main/CASES.md" target="_blank" rel="noopener noreferrer">Explore the Prometheus, HTTPie and Black examples</a>
+        to see which tests ran and what they could catch. These cases use public PR evidence. The authors did not report using oss-triage.</p>
+    </details>
+  </section>
 </main>
 <footer class="wrap">
   <span>Built by <a href="https://github.com/LarryHu0217" target="_blank" rel="noopener noreferrer">Liang Hu <svg class="icon"><use href="#i-external"/></svg></a></span>
